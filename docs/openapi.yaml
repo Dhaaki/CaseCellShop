@@ -1,0 +1,566 @@
+openapi: 3.0.3
+info:
+  title: CaseCellShop API
+  version: 1.0.0
+  description: >
+    High-performance microservice backend for CaseCellShop with Redis caching,
+    atomic stock control via Lua scripts, idempotent checkout, and async order
+    processing through BullMQ.
+
+servers:
+  - url: http://localhost:3000
+    description: Local development server
+
+components:
+  schemas:
+    Product:
+      type: object
+      required:
+        - id
+        - sku
+        - title
+        - price
+        - stock
+      properties:
+        id:
+          type: integer
+          description: Unique product identifier
+          example: 1
+        sku:
+          type: string
+          description: Stock-keeping unit code
+          example: "CASE-IP15-BLK"
+        title:
+          type: string
+          description: Product display name
+          example: "iPhone 15 Black Case"
+        price:
+          type: number
+          format: float
+          description: Unit price in currency units
+          example: 29.99
+        stock:
+          type: integer
+          description: Available stock quantity
+          example: 150
+
+    Order:
+      type: object
+      required:
+        - id
+        - status
+        - total_price
+        - idempotency_key
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Unique order identifier
+          example: "550e8400-e29b-41d4-a716-446655440000"
+        status:
+          type: string
+          enum:
+            - PENDING
+            - PROCESSING
+            - COMPLETED
+            - FAILED
+          description: Current order status
+          example: "PENDING"
+        total_price:
+          type: number
+          format: float
+          description: Total price of the order
+          example: 59.98
+        idempotency_key:
+          type: string
+          description: Idempotency key used when creating the order
+          example: "order-unique-key-abc123"
+
+    OrderItem:
+      type: object
+      required:
+        - order_id
+        - product_id
+        - quantity
+        - price
+      properties:
+        order_id:
+          type: string
+          format: uuid
+          description: Parent order identifier
+          example: "550e8400-e29b-41d4-a716-446655440000"
+        product_id:
+          type: string
+          format: uuid
+          description: Product identifier
+          example: "6ba7b810-9dad-11d1-80b4-00c04fd430c8"
+        quantity:
+          type: integer
+          minimum: 1
+          description: Number of units ordered
+          example: 2
+        price:
+          type: number
+          format: float
+          description: Unit price at time of order
+          example: 29.99
+
+    CheckoutItem:
+      type: object
+      required:
+        - productId
+        - quantity
+      properties:
+        productId:
+          type: string
+          format: uuid
+          description: UUID of the product to purchase
+          example: "6ba7b810-9dad-11d1-80b4-00c04fd430c8"
+        quantity:
+          type: integer
+          minimum: 1
+          description: Number of units to purchase
+          example: 2
+
+    CheckoutRequest:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/CheckoutItem'
+          description: List of items to purchase
+
+    CheckoutResponse:
+      type: object
+      required:
+        - orderId
+        - status
+      properties:
+        orderId:
+          type: string
+          format: uuid
+          description: Created or existing order identifier
+          example: "550e8400-e29b-41d4-a716-446655440000"
+        status:
+          type: string
+          enum:
+            - PENDING
+            - PROCESSING
+            - COMPLETED
+          description: Current order status
+          example: "PENDING"
+        message:
+          type: string
+          description: Optional informational message (e.g. for idempotent repeats)
+          example: "Order already completed"
+
+    OrderStatusResponse:
+      type: object
+      required:
+        - orderId
+        - status
+        - createdAt
+        - updatedAt
+      properties:
+        orderId:
+          type: string
+          format: uuid
+          description: Order identifier
+          example: "550e8400-e29b-41d4-a716-446655440000"
+        status:
+          type: string
+          enum:
+            - PENDING
+            - PROCESSING
+            - COMPLETED
+            - FAILED
+          description: Current order status
+          example: "PROCESSING"
+        createdAt:
+          type: string
+          format: date-time
+          description: Timestamp when the order was created
+          example: "2024-01-15T10:30:00.000Z"
+        updatedAt:
+          type: string
+          format: date-time
+          description: Timestamp when the order was last updated
+          example: "2024-01-15T10:30:05.000Z"
+
+    ErrorResponse:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          type: string
+          description: Human-readable error message
+          example: "Order not found"
+
+    HistogramStats:
+      type: object
+      required:
+        - count
+        - sum
+        - avg
+        - p50
+        - p95
+        - p99
+      properties:
+        count:
+          type: integer
+          description: Total number of observations
+          example: 42
+        sum:
+          type: number
+          format: float
+          description: Sum of all observed values
+          example: 63.0
+        avg:
+          type: number
+          format: float
+          description: Arithmetic mean of all observed values
+          example: 1.5
+        p50:
+          type: number
+          format: float
+          description: 50th percentile (median) in seconds
+          example: 1.502
+        p95:
+          type: number
+          format: float
+          description: 95th percentile in seconds
+          example: 1.89
+        p99:
+          type: number
+          format: float
+          description: 99th percentile in seconds
+          example: 2.1
+
+    MetricsResponse:
+      type: object
+      required:
+        - counters
+        - histograms
+      properties:
+        counters:
+          type: object
+          required:
+            - cache_hit_total
+            - cache_miss_total
+            - checkout_failures_total
+          properties:
+            cache_hit_total:
+              type: integer
+              description: Total number of Redis cache hits for product list
+              example: 312
+            cache_miss_total:
+              type: integer
+              description: Total number of Redis cache misses for product list
+              example: 14
+            checkout_failures_total:
+              type: integer
+              description: Total number of checkout failures due to insufficient stock
+              example: 7
+        histograms:
+          type: object
+          required:
+            - erp_integration_duration_seconds
+          properties:
+            erp_integration_duration_seconds:
+              $ref: '#/components/schemas/HistogramStats'
+              description: Duration histogram (seconds) for ERP integration calls
+
+  headers:
+    XIdempotencyKey:
+      description: >
+        Unique key to ensure idempotent processing. Duplicate requests with
+        PENDING or PROCESSING status return the existing order. Requests with
+        FAILED status return 409.
+      schema:
+        type: string
+      required: true
+      example: "order-unique-key-abc123"
+
+    XCorrelationId:
+      description: Correlation ID for distributed tracing across services.
+      schema:
+        type: string
+      required: true
+      example: "req-correlation-xyz789"
+
+paths:
+  /health:
+    get:
+      summary: Health check
+      description: Returns service health status and current timestamp. Used by load balancers and container orchestrators.
+      operationId: getHealth
+      tags:
+        - Infrastructure
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - status
+                  - timestamp
+                properties:
+                  status:
+                    type: string
+                    enum:
+                      - ok
+                    example: "ok"
+                  timestamp:
+                    type: string
+                    format: date-time
+                    description: ISO 8601 timestamp of the health check response
+                    example: "2024-01-15T10:30:00.000Z"
+
+  /products:
+    get:
+      summary: List all products
+      description: >
+        Returns the full product catalog. Results are cached in Redis for 60
+        seconds (cache-aside pattern). Cache hits increment `cache_hit_total`;
+        misses increment `cache_miss_total` and trigger a PostgreSQL query.
+      operationId: getProducts
+      tags:
+        - Products
+      responses:
+        '200':
+          description: Product list returned successfully (may be served from Redis cache)
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Product'
+              example:
+                data:
+                  - id: 1
+                    sku: "CASE-IP15-BLK"
+                    title: "iPhone 15 Black Case"
+                    price: 29.99
+                    stock: 150
+                  - id: 2
+                    sku: "CASE-S24-CLR"
+                    title: "Samsung S24 Clear Case"
+                    price: 19.99
+                    stock: 75
+        '500':
+          description: Internal server error (database or cache failure)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "Internal server error"
+
+  /checkout:
+    post:
+      summary: Create order (idempotent)
+      description: >
+        Creates a new order with atomic stock validation via Redis Lua script.
+        Requires `X-Idempotency-Key` and `X-Correlation-ID` headers. Duplicate
+        requests with the same key are deduplicated: PENDING/PROCESSING orders
+        return 202, COMPLETED orders return 200, FAILED orders return 409.
+        Stock is decremented atomically; if the transaction fails, stock is
+        restored. The order job is enqueued in BullMQ after the PostgreSQL
+        transaction commits.
+      operationId: postCheckout
+      tags:
+        - Orders
+      parameters:
+        - in: header
+          name: X-Idempotency-Key
+          required: true
+          schema:
+            type: string
+          description: Unique key to ensure idempotent order creation
+          example: "order-unique-key-abc123"
+        - in: header
+          name: X-Correlation-ID
+          required: true
+          schema:
+            type: string
+          description: Correlation ID for distributed tracing
+          example: "req-correlation-xyz789"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CheckoutRequest'
+            example:
+              items:
+                - productId: "6ba7b810-9dad-11d1-80b4-00c04fd430c8"
+                  quantity: 2
+                - productId: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+                  quantity: 1
+      responses:
+        '202':
+          description: >
+            Order accepted and queued for processing (new order, or existing
+            order with PENDING/PROCESSING status).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckoutResponse'
+              example:
+                orderId: "550e8400-e29b-41d4-a716-446655440000"
+                status: "PENDING"
+        '200':
+          description: Order already completed (idempotent repeat of a COMPLETED order).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckoutResponse'
+              example:
+                orderId: "550e8400-e29b-41d4-a716-446655440000"
+                status: "COMPLETED"
+                message: "Order already completed"
+        '400':
+          description: >
+            Bad request. Missing required headers (`X-Idempotency-Key` or
+            `X-Correlation-ID`) or invalid/empty items array.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                missingHeaders:
+                  summary: Missing required headers
+                  value:
+                    error: "Missing required headers: X-Idempotency-Key, X-Correlation-ID"
+                emptyItems:
+                  summary: Empty items array
+                  value:
+                    error: "items array is required"
+        '409':
+          description: >
+            Conflict. A previous order with this idempotency key exists in
+            FAILED status. Use a new idempotency key to retry.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "Previous order with this idempotency key failed. Use a new key to retry."
+        '422':
+          description: >
+            Unprocessable entity. Product not found or insufficient stock
+            available for one or more items. Stock is fully restored on failure.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                productNotFound:
+                  summary: Product not found
+                  value:
+                    error: "Product not found: 6ba7b810-9dad-11d1-80b4-00c04fd430c8"
+                insufficientStock:
+                  summary: Insufficient stock
+                  value:
+                    error: "Estoque insuficiente"
+        '500':
+          description: >
+            Internal server error. Database failure or BullMQ enqueue failure.
+            If the job could not be queued, the order is marked FAILED and stock
+            is restored.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "Failed to queue order for processing. Please try again with a new idempotency key."
+
+  /orders/{orderId}/status:
+    get:
+      summary: Get order status
+      description: Returns the current status and timestamps for a specific order identified by UUID.
+      operationId: getOrderStatus
+      tags:
+        - Orders
+      parameters:
+        - in: path
+          name: orderId
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: Unique identifier of the order
+          example: "550e8400-e29b-41d4-a716-446655440000"
+      responses:
+        '200':
+          description: Order found and status returned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderStatusResponse'
+              example:
+                orderId: "550e8400-e29b-41d4-a716-446655440000"
+                status: "PROCESSING"
+                createdAt: "2024-01-15T10:30:00.000Z"
+                updatedAt: "2024-01-15T10:30:05.000Z"
+        '404':
+          description: Order not found for the given orderId
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "Order not found"
+        '500':
+          description: Internal server error (database failure)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "Internal server error"
+
+  /metrics:
+    get:
+      summary: In-memory metrics
+      description: >
+        Returns in-memory counters and histogram statistics accumulated since
+        the last process start. Metrics are not persisted across restarts.
+        Suitable for scraping by Datadog or other monitoring systems.
+        Includes cache hit/miss counters, checkout failure counter, and ERP
+        integration duration histogram (count, sum, avg, p50, p95, p99).
+      operationId: getMetrics
+      tags:
+        - Infrastructure
+      responses:
+        '200':
+          description: Current in-memory metrics snapshot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MetricsResponse'
+              example:
+                counters:
+                  cache_hit_total: 312
+                  cache_miss_total: 14
+                  checkout_failures_total: 7
+                histograms:
+                  erp_integration_duration_seconds:
+                    count: 42
+                    sum: 63.0
+                    avg: 1.5
+                    p50: 1.502
+                    p95: 1.89
+                    p99: 2.1
