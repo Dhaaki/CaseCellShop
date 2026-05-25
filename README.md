@@ -1,10 +1,10 @@
 # CaseCellShop Backend API
 
-High-performance microservice backend for CaseCellShop with Redis caching, atomic stock control, and async order processing.
+Microserviço backend de alta performance para a CaseCellShop com cache Redis, controle atômico de estoque e processamento assíncrono de pedidos.
 
 ---
 
-## Prerequisites
+## Pré-requisitos
 
 - Docker & Docker Compose
 - Node.js 18+
@@ -12,7 +12,7 @@ High-performance microservice backend for CaseCellShop with Redis caching, atomi
 
 ---
 
-## Quick Start
+## Como Rodar
 
 ```bash
 cp .env.example .env
@@ -23,7 +23,7 @@ npm run dev
 
 ---
 
-## Running Tests
+## Executando os Testes
 
 ```bash
 npm test
@@ -31,81 +31,81 @@ npm test
 
 ---
 
-## Environment Variables
+## Variáveis de Ambiente
 
-| Variable | Description | Default |
+| Variável | Descrição | Padrão |
 |---|---|---|
-| `DATABASE_URL` | PostgreSQL connection string | `postgresql://postgres:postgres@localhost:5432/casecellshop` |
-| `REDIS_URL` | Redis connection string | `redis://localhost:6379` |
-| `PORT` | HTTP server port | `3000` |
-| `LOG_LEVEL` | Pino log level | `info` |
-| `LOG_PRETTY` | Enable pretty-print logging | `false` |
-| `HOST` | Server bind address | `0.0.0.0` |
-| `CORS_ORIGIN` | Allowed CORS origin | `*` |
+| `DATABASE_URL` | String de conexão com o PostgreSQL | `postgresql://postgres:postgres@localhost:5433/casecellshop` |
+| `REDIS_URL` | String de conexão com o Redis | `redis://localhost:6379` |
+| `PORT` | Porta do servidor HTTP | `3000` |
+| `LOG_LEVEL` | Nível de log do Pino | `info` |
+| `LOG_PRETTY` | Ativar log formatado (legível) | `false` |
+| `HOST` | Endereço de bind do servidor | `0.0.0.0` |
+| `CORS_ORIGIN` | Origem permitida pelo CORS | `*` |
 
 ---
 
-## API Endpoints
+## Endpoints da API
 
-| Method | Path | Description |
+| Método | Caminho | Descrição |
 |---|---|---|
-| `GET` | `/health` | Health check |
-| `GET` | `/products` | List all products (cached 60s) |
-| `POST` | `/checkout` | Create order (idempotent) |
-| `GET` | `/orders/{orderId}/status` | Get order status |
-| `GET` | `/metrics` | In-memory metrics |
+| `GET` | `/health` | Verificação de saúde |
+| `GET` | `/products` | Lista todos os produtos (cache de 60s) |
+| `POST` | `/checkout` | Cria um pedido (idempotente) |
+| `GET` | `/orders/{orderId}/status` | Consulta o status de um pedido |
+| `GET` | `/metrics` | Métricas em memória |
 
-Full OpenAPI 3.0.3 specification: [`docs/openapi.yaml`](docs/openapi.yaml)
+Especificação completa OpenAPI 3.0.3: [`docs/openapi.yaml`](docs/openapi.yaml)
 
 ---
 
-## Architecture
+## Arquitetura
 
 ### Cache-Aside (GET /products)
 
-Products are cached in Redis for 60 seconds. On cache miss, data is fetched from PostgreSQL and stored. Metrics track hit/miss ratios.
+Os produtos são armazenados em cache no Redis por 60 segundos. Em caso de cache miss, os dados são buscados no PostgreSQL e salvos no cache. As métricas rastreiam a proporção de hits e misses.
 
-### Idempotency (POST /checkout)
+### Idempotência (POST /checkout)
 
-Each request requires an `X-Idempotency-Key`. Duplicate keys with PENDING/PROCESSING status return the existing order immediately, preventing double charges.
+Cada requisição exige um header `X-Idempotency-Key`. Chaves duplicadas com status PENDING ou PROCESSING retornam o pedido existente imediatamente, evitando cobranças duplicadas.
 
-### Atomic Stock Control
+### Controle Atômico de Estoque
 
-Stock validation uses a Redis Lua script that atomically checks and decrements inventory in a single operation, preventing race conditions and overselling under concurrent load.
+A validação de estoque usa um script Lua no Redis que verifica e decrementa o inventário em uma única operação atômica, prevenindo condições de corrida e o problema de overselling sob carga concorrente.
 
 ### Transactional Outbox
 
-Order creation uses a PostgreSQL ACID transaction (INSERT order + INSERT order_items). The BullMQ job is enqueued only after the transaction commits, ensuring consistency.
+A criação do pedido usa uma transação ACID no PostgreSQL (INSERT na tabela orders + INSERT em order_items). O job BullMQ só é enfileirado após o commit da transação, garantindo consistência.
 
-### ERP Worker (BullMQ)
+### Worker ERP (BullMQ)
 
-An async worker consumes order jobs and calls the ERP system. On failure, it retries up to 3 times with exponential backoff before marking the order as FAILED.
+Um worker assíncrono consome os jobs de pedido e chama o sistema ERP. Em caso de falha, realiza até 3 tentativas com backoff exponencial antes de marcar o pedido como FAILED.
 
 ---
 
-## Monitoring with Datadog
+## Monitoramento com Datadog
 
-The 4 metrics exposed at `GET /metrics` map directly to Datadog monitors:
+As 4 métricas expostas em `GET /metrics` mapeiam diretamente para monitores no Datadog:
 
-### 1. Cache Efficiency — `cache_hit_total` / `cache_miss_total`
+### 1. Eficiência do Cache — `cache_hit_total` / `cache_miss_total`
 
-In Datadog, create a metric `casecellshop.cache.hit_rate` = `cache_hit_total / (cache_hit_total + cache_miss_total)`. Alert if hit rate drops below 80% over a 5-minute window — this indicates Redis is evicting keys too aggressively (lower TTL needed or more RAM) or the product catalog changed without cache invalidation. Detecting this before users notice prevents the DB from being overwhelmed.
+No Datadog, crie uma métrica `casecellshop.cache.hit_rate` = `cache_hit_total / (cache_hit_total + cache_miss_total)`. Alerte se a taxa de hits cair abaixo de 80% em uma janela de 5 minutos — isso indica que o Redis está expirando chaves de forma agressiva (TTL muito baixo ou pouca RAM) ou que o catálogo de produtos foi alterado sem invalidar o cache. Detectar isso antes do usuário perceber evita a sobrecarga no banco de dados.
 
-### 2. Stock Contention — `checkout_failures_total`
+### 2. Contenda de Estoque — `checkout_failures_total`
 
-Create a Datadog anomaly detection monitor on `casecellshop.checkout.failures_total`. A sudden spike in 422 responses indicates a product went viral or a bot is hammering the same SKU. Alert if failures exceed 50/min — ops team can review inventory and refresh the Redis stock key manually without a deployment.
+Crie um monitor de detecção de anomalia no Datadog sobre `casecellshop.checkout.failures_total`. Um pico repentino de respostas 422 indica que um produto viralizou ou que um bot está atacando o mesmo SKU. Alerte se as falhas ultrapassarem 50/min — o time de operações pode revisar o inventário e atualizar a chave de estoque no Redis manualmente, sem precisar de deploy.
 
-### 3. ERP Latency SLO — `erp_integration_duration_seconds`
+### 3. SLO de Latência do ERP — `erp_integration_duration_seconds`
 
-The histogram enables p50/p95/p99 tracking. In Datadog, create a Distribution metric and alert if p95 exceeds 3 seconds. Since the ERP simulation is 1.5s + processing overhead, p95 > 3s signals queue backup or ERP degradation. This fires before customers start complaining about "order stuck in processing."
+O histograma permite rastrear p50/p95/p99. No Datadog, crie uma métrica do tipo Distribution e alerte se o p95 ultrapassar 3 segundos. Como a simulação do ERP leva 1,5s mais o overhead de processamento, p95 > 3s sinaliza fila represada ou degradação do ERP — o alerta dispara antes de os clientes reclamarem do "pedido travado em processamento".
 
-### 4. Composite Alerting
+### 4. Alerta Composto
 
-Combine all three into a Datadog Dashboard:
+Combine as três métricas em um Dashboard no Datadog:
 
-- **Top-left:** Cache hit rate gauge (green > 90%, yellow > 75%, red < 75%)
-- **Top-right:** Checkout failures rate (line chart with anomaly band)
-- **Bottom-left:** ERP duration heatmap (p50/p95/p99 percentile lines)
-- **Bottom-right:** Active BullMQ jobs (PENDING + PROCESSING count from orders table)
+- **Superior esquerdo:** Gauge de taxa de cache hit (verde > 90%, amarelo > 75%, vermelho < 75%)
+- **Superior direito:** Taxa de falhas no checkout (gráfico de linha com banda de anomalia)
+- **Inferior esquerdo:** Heatmap de duração do ERP (linhas de percentil p50/p95/p99)
+- **Inferior direito:** Jobs BullMQ ativos (contagem de pedidos com status PENDING + PROCESSING)
 
-Set a composite alert: `(cache_hit_rate < 0.75) AND (erp_p95 > 3.0)` triggers a PagerDuty page — this combination means both caching and processing are degraded simultaneously, which is a full incident.
+Configure um alerta composto: `(cache_hit_rate < 0.75) AND (erp_p95 > 3.0)` dispara um page no PagerDuty — essa combinação significa que tanto o cache quanto o processamento estão degradados simultaneamente, caracterizando um incidente completo.
