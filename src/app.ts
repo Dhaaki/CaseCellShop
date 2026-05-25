@@ -2,6 +2,7 @@ import Fastify, { FastifyInstance } from 'fastify';
 import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
 import { metrics } from './metrics';
+import { loggingMiddleware } from './middleware/logging';
 import productsRoute from './routes/products';
 import checkoutRoute from './routes/checkout';
 import ordersRoute from './routes/orders';
@@ -28,6 +29,9 @@ export async function buildApp(opts: AppOptions = {}): Promise<FastifyInstance> 
             : {}),
         },
   });
+
+  // Register logging middleware (adds requestId/correlationId to every request)
+  app.register(loggingMiddleware)
 
   // Register security plugin
   await app.register(helmet, {

@@ -59,6 +59,7 @@ const checkoutRoute: FastifyPluginAsync = async (app) => {
     );
     if (existing.rows.length > 0) {
       const order = existing.rows[0] as { id: string; status: string; total_price: string };
+      request.log.info({ orderId: order.id }, 'Duplicate request detected via idempotency key')
       if (order.status === 'PENDING' || order.status === 'PROCESSING') {
         return reply.status(202).send({ orderId: order.id, status: order.status });
       }
@@ -104,6 +105,7 @@ const checkoutRoute: FastifyPluginAsync = async (app) => {
         // Insufficient stock — rollback all previously decremented items
         for (const dec of decremented) { await redisIncrby(dec.key, dec.amount); }
         metrics.checkout_failures_total.inc();
+        request.log.warn({ productId: item.productId }, 'Insufficient stock')
         return reply.status(422).send({ error: 'Estoque insuficiente' });
       }
 
@@ -155,6 +157,8 @@ const checkoutRoute: FastifyPluginAsync = async (app) => {
     } finally {
       client.release();
     }
+
+    request.log.info({ orderId }, 'Order created and queued')
 
     // Step 6: Publish to queue (with recovery on failure)
     try {

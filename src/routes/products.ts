@@ -12,11 +12,13 @@ const productsRoute: FastifyPluginAsync = async (app) => {
 
       if (cached !== null) {
         metrics.cache_hit_total.inc();
+        request.log.info('products cache hit')
         const parsedProducts = JSON.parse(cached) as unknown[];
         return { data: parsedProducts };
       }
 
       metrics.cache_miss_total.inc();
+      request.log.info('products cache miss, fetching from database')
       const result = await pool.query<{
         id: number;
         sku: string;
