@@ -1,0 +1,19 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(git init *)",
+      "Bash(git commit *)",
+      "Bash(git checkout *)",
+      "Bash(npm test *)",
+      "Bash(npx tsc *)",
+      "Bash(git add *)",
+      "Bash(Get-ChildItem -Path \"C:\\\\Users\\\\guilherme.schneider\\\\OneDrive - La Moda\\\\Área de Trabalho\\\\testev2\" -Recurse -Filter \"*.ts\")",
+      "Bash(Select-Object FullName)",
+      "Bash(cat)",
+      "Bash(node /tmp/test_percentile.js)",
+      "Bash(node -e ' *)",
+      "Bash(Get-ChildItem -Path \"C:\\\\Users\\\\guilherme.schneider\\\\OneDrive - La Moda\\\\Área de Trabalho\\\\testev2\" -Recurse -Depth 2)",
+      "Bash(npm install *)"
+    ]
+  }
+}
