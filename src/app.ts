@@ -3,6 +3,7 @@ import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
 import { metrics } from './metrics';
 import productsRoute from './routes/products';
+import checkoutRoute from './routes/checkout';
 
 export interface AppOptions {
   logger?: boolean | object;
@@ -59,6 +60,7 @@ export async function buildApp(opts: AppOptions = {}): Promise<FastifyInstance> 
 
   // Register feature routes
   app.register(productsRoute);
+  app.register(checkoutRoute);
 
   return app;
 }
