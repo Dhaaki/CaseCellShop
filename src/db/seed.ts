@@ -25,12 +25,23 @@ export async function seedDatabase(): Promise<void> {
       return;
     }
 
-    for (const product of SEED_PRODUCTS) {
-      await client.query(
-        'INSERT INTO products (sku, title, price, stock) VALUES ($1, $2, $3, $4)',
-        [product.sku, product.title, product.price, product.stock],
-      );
+    await client.query('BEGIN');
+
+    try {
+      for (const product of SEED_PRODUCTS) {
+        await client.query(
+          'INSERT INTO products (sku, title, price, stock) VALUES ($1, $2, $3, $4)',
+          [product.sku, product.title, product.price, product.stock],
+        );
+      }
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
     }
+  } catch (err) {
+    console.error({ err, operation: 'seedDatabase' }, 'seed failed');
+    throw err;
   } finally {
     client.release();
   }
