@@ -1,3 +1,13 @@
+# Introducao
+Bem vindo ao projeto CaseCellShop!
+
+Aqui consta as instrucoes para instalacao e execucao do programa, para a construcao do projeto teve a utlizacao de IA, os prompts utilizados estao no arquivo PROMPTS.md
+
+Tambem tem alguns comandas de execucao e de testes no arquivo comando_test.md com funcionalidades para verificar saude, latencia, observabilidade.
+
+--- 
+
+
 # CaseCellShop Backend API
 
 Microserviço backend de alta performance para a CaseCellShop com cache Redis, controle atômico de estoque e processamento assíncrono de pedidos.
