@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import { buildApp } from './app';
 import { runMigrations } from './db/migrations';
 import { seedDatabase } from './db/seed';
