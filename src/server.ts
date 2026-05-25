@@ -19,10 +19,16 @@ async function start(): Promise<void> {
     app.log.error(err);
     process.exit(1);
   }
-}
 
-// Graceful shutdown
-process.on('SIGINT', () => process.exit(0));
-process.on('SIGTERM', () => process.exit(0));
+  // Graceful shutdown
+  const shutdown = async (signal: string) => {
+    app.log.info({ signal }, 'Shutdown signal received');
+    await app.close();
+    process.exit(0);
+  };
+
+  process.on('SIGINT', () => shutdown('SIGINT'));
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+}
 
 start();

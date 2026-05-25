@@ -27,7 +27,7 @@ export async function buildApp(opts: AppOptions = {}): Promise<FastifyInstance> 
 
   // Register security plugin
   await app.register(helmet, {
-    contentSecurityPolicy: false,
+    contentSecurityPolicy: false, // CSP disabled — pure REST API, no HTML served
   });
 
   // Register CORS plugin
