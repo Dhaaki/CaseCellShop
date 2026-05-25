@@ -1,9 +1,7 @@
 import { buildApp } from './app';
-
-// Placeholder: migrations will be wired up in the db task
-async function runMigrations(): Promise<void> {
-  // TODO: import and run migrations once src/db/migrate.ts is created
-}
+import { runMigrations } from './db/migrations';
+import { seedDatabase } from './db/seed';
+import { pool } from './db/client';
 
 async function start(): Promise<void> {
   const port = parseInt(process.env.PORT ?? '3000', 10);
@@ -13,6 +11,7 @@ async function start(): Promise<void> {
 
   try {
     await runMigrations();
+    await seedDatabase();
     await app.listen({ port, host });
     app.log.info(`Server listening on ${host}:${port}`);
   } catch (err) {
@@ -24,6 +23,7 @@ async function start(): Promise<void> {
   const shutdown = async (signal: string) => {
     app.log.info({ signal }, 'Shutdown signal received');
     await app.close();
+    await pool.end();
     process.exit(0);
   };
 
