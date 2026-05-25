@@ -1,6 +1,7 @@
 import Fastify, { FastifyInstance } from 'fastify';
 import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
+import { metrics } from './metrics';
 
 export interface AppOptions {
   logger?: boolean | object;
@@ -39,6 +40,20 @@ export async function buildApp(opts: AppOptions = {}): Promise<FastifyInstance> 
   // Health check route
   app.get('/health', async (_request, _reply) => {
     return { status: 'ok', timestamp: new Date().toISOString() };
+  });
+
+  // Metrics endpoint
+  app.get('/metrics', async () => {
+    return {
+      counters: {
+        cache_hit_total: metrics.cache_hit_total.value(),
+        cache_miss_total: metrics.cache_miss_total.value(),
+        checkout_failures_total: metrics.checkout_failures_total.value(),
+      },
+      histograms: {
+        erp_integration_duration_seconds: metrics.erp_integration_duration_seconds.getStats(),
+      },
+    };
   });
 
   // TODO: Register feature routes (added in later tasks)
